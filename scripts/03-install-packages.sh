@@ -1,20 +1,54 @@
 #!/bin/sh
 # Stage 3: install the base system, X11, Openbox and LXQt inside the chroot.
+#
+# Optional applications are chosen with APPS, a space-separated list.
+# Default is none. Valid names: firefox pcmanfm-qt qterminal obconf-qt
+#
+#   APPS="firefox qterminal" sudo ./scripts/build.sh
+#
+# If firefox is not selected, falkon is installed as the browser instead.
 set -eu
 
-chroot "$ROOTFS" /bin/sh -eu <<'EOF'
+APPS="${APPS:-}"
+
+has_app() {
+    for a in $APPS; do
+        [ "$a" = "$1" ] && return 0
+    done
+    return 1
+}
+
+OPTIONAL=""
+for app in firefox pcmanfm-qt qterminal obconf-qt; do
+    has_app "$app" || continue
+    case "$app" in
+        firefox) OPTIONAL="$OPTIONAL firefox-esr" ;;
+        *)       OPTIONAL="$OPTIONAL $app" ;;
+    esac
+done
+
+if ! has_app firefox; then
+    OPTIONAL="$OPTIONAL falkon"
+fi
+
+chroot "$ROOTFS" /bin/sh -eu -s -- "$OPTIONAL" <<'CHROOT_SCRIPT'
+optional="$1"
+
 apk update
 apk add \
     alpine-base openrc linux-lts linux-firmware-none \
     eudev udev-init-scripts dbus elogind polkit-elogind \
     xorg-server xf86-input-libinput xf86-video-vesa mesa-dri-gallium \
-    openbox obconf-qt \
-    lxqt-desktop lxqt-session lxqt-panel pcmanfm-qt qterminal \
+    openbox \
+    lxqt-desktop lxqt-session lxqt-panel \
     sddm \
     networkmanager networkmanager-wifi \
     zram-init \
-    font-dejavu \
-    firefox-esr
+    font-dejavu
+
+# Word splitting of $optional is intentional: it is a list of package names.
+# shellcheck disable=SC2086
+[ -n "$optional" ] && apk add $optional
 
 rc-update add devfs sysinit
 rc-update add udev sysinit
@@ -23,4 +57,4 @@ rc-update add elogind default
 rc-update add networkmanager default
 rc-update add sddm default
 rc-update add zram-init boot
-EOF
+CHROOT_SCRIPT

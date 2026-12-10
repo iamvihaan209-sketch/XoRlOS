@@ -154,6 +154,12 @@ else
     chroot "$TARGET" grub-install --target=i386-pc "$DISK"
 fi
 chroot "$TARGET" grub-mkconfig -o /boot/grub/grub.cfg
+if ! grep -q 'menuentry' "$TARGET/boot/grub/grub.cfg" 2>/dev/null; then
+    die "GRUB menu was not written to /boot/grub/grub.cfg; the disk may not boot"
+fi
+if [ ! -f "$TARGET/boot/vmlinuz-lts" ] || [ ! -f "$TARGET/boot/initramfs-lts" ]; then
+    die "kernel or initramfs missing from /boot; the disk may not boot"
+fi
 
 say "cleaning up"
 sync

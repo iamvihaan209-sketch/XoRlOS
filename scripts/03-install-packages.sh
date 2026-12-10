@@ -12,6 +12,7 @@ apk add \
     lxqt-desktop lxqt-session lxqt-panel pcmanfm-qt qterminal \
     sddm \
     networkmanager networkmanager-wifi \
+    zram-init \
     font-dejavu \
     firefox-esr
 
@@ -21,4 +22,5 @@ rc-update add dbus default
 rc-update add elogind default
 rc-update add networkmanager default
 rc-update add sddm default
+rc-update add zram-init boot
 EOF

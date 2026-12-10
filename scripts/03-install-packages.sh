@@ -39,8 +39,10 @@ apk add \
     alpine-base openrc linux-lts linux-firmware-none \
     eudev udev-init-scripts dbus elogind polkit-elogind \
     xorg-server xf86-input-libinput xf86-video-vesa mesa-dri-gallium \
-    openbox \
-    lxqt-desktop lxqt-session lxqt-panel \
+    openbox pm-utils xdg-utils \
+    lxqt-session lxqt-panel lxqt-config lxqt-runner lxqt-about \
+    lxqt-notificationd lxqt-policykit lxqt-powermanagement \
+    lxqt-globalkeys lxqt-themes \
     sddm \
     networkmanager networkmanager-wifi \
     zram-init \

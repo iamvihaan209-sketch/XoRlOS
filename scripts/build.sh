@@ -6,8 +6,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export ROOT
 export BUILD_DIR="${BUILD_DIR:-$ROOT/build}"
 export ROOTFS="$BUILD_DIR/rootfs"
-export ALPINE_VERSION="${ALPINE_VERSION:-3.20}"
-export ALPINE_RELEASE="${ALPINE_RELEASE:-3.20.3}"
+export ALPINE_VERSION="${ALPINE_VERSION:-3.25}"
+export ALPINE_RELEASE="${ALPINE_RELEASE:-3.25.0}"
 export ARCH="${ARCH:-x86_64}"
 
 if [ "$(id -u)" -ne 0 ]; then

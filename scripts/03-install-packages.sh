@@ -2,14 +2,19 @@
 # Stage 3: install the base system, X11, Openbox and LXQt inside the chroot.
 #
 # Optional applications are chosen with APPS, a space-separated list.
-# Default is none. Valid names: firefox pcmanfm-qt qterminal obconf-qt
+# Valid names: firefox pcmanfm-qt qterminal obconf-qt
 #
+# Default is "pcmanfm-qt", which is recommended: it is the LXQt file manager
+# and provides desktop icons and file associations. To skip it:
+#
+#   APPS="" sudo ./scripts/build.sh
 #   APPS="firefox qterminal" sudo ./scripts/build.sh
 #
 # If firefox is not selected, falkon is installed as the browser instead.
 set -eu
 
-APPS="${APPS:-}"
+# ${APPS-...} (no colon) keeps an explicitly empty APPS="" as "none".
+APPS="${APPS-pcmanfm-qt}"
 
 has_app() {
     for a in $APPS; do

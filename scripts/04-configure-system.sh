@@ -23,13 +23,6 @@ cat > /etc/xdg/lxqt/session.conf <<CONF
 window_manager=openbox
 CONF
 
-# Live system: empty fstab (root is an overlay), and a serial console login
-# so headless boots (CI / QEMU) have somewhere to land.
-touch /etc/fstab
-grep -q '^ttyS0' /etc/inittab ||
-    echo 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100' >> /etc/inittab
-EOF
-
 # Live desktop launcher for the installer.
 mkdir -p /usr/share/applications /home/live/Desktop
 cat > /usr/share/applications/xorlos-install.desktop <<DESK
@@ -45,5 +38,13 @@ DESK
 cp /usr/share/applications/xorlos-install.desktop /home/live/Desktop/
 chown -R live:wheel /home/live/Desktop
 chmod 755 /home/live/Desktop/xorlos-install.desktop
+
+# Live system: empty fstab (root is an overlay), and a serial console login
+# so headless boots (CI / QEMU) have somewhere to land.
+touch /etc/fstab
+grep -q '^ttyS0' /etc/inittab ||
+    echo 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100' >> /etc/inittab
+EOF
+
 
 echo "System configured. Live user: live (no password, autologin)."

@@ -129,6 +129,7 @@ deluser live 2>/dev/null || true
 SETUP
 chroot "$TARGET" adduser -D -s /bin/sh -G wheel "$USERNAME"
 echo "$USERNAME:$PASSWORD" | chroot "$TARGET" chpasswd
+chroot "$TARGET" passwd -l root
 unset PASSWORD PASSWORD2
 
 say "building the installed system's initramfs"

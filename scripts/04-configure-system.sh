@@ -8,6 +8,9 @@ chroot "$ROOTFS" /bin/sh -eu <<'EOF'
 # Live-only account: no password, autologin. xorlos-install removes it and
 # creates the real user on the installed system.
 adduser -D -s /bin/sh -G wheel live
+# adduser -D locks the password; an empty one allows login without a password.
+passwd -d live
+passwd -d root
 mkdir -p /etc/sddm.conf.d
 cat > /etc/sddm.conf.d/xorlos.conf <<CONF
 [Autologin]

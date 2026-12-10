@@ -30,4 +30,20 @@ grep -q '^ttyS0' /etc/inittab ||
     echo 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100' >> /etc/inittab
 EOF
 
+# Live desktop launcher for the installer.
+mkdir -p /usr/share/applications /home/live/Desktop
+cat > /usr/share/applications/xorlos-install.desktop <<DESK
+[Desktop Entry]
+Type=Application
+Name=Install XoRlOS
+Comment=Install XoRlOS to a disk
+Exec=qterminal -e sh -c "su -c xorlos-install; echo; read -p 'Press Enter to close' x"
+Icon=system-software-install
+Terminal=false
+Categories=System;
+DESK
+cp /usr/share/applications/xorlos-install.desktop /home/live/Desktop/
+chown -R live:wheel /home/live/Desktop
+chmod 755 /home/live/Desktop/xorlos-install.desktop
+
 echo "System configured. Live user: live (no password, autologin)."

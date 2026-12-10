@@ -14,7 +14,7 @@ die() { echo "xorlos-install: error: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "must be run as root"
 [ -f "$SRC_SQUASH" ] || die "live system image not found at $SRC_SQUASH"
 
-for t in sgdisk mkfs.ext4 mkfs.vfat unsquashfs grub-install mkinitfs blkid lsblk; do
+for t in sfdisk wipefs mkfs.ext4 mkfs.vfat unsquashfs grub-install mkinitfs blkid lsblk; do
     command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"
 done
 
@@ -70,17 +70,15 @@ case "$DISK" in
 esac
 
 say "partitioning $DISK"
-sgdisk --zap-all "$DISK" >/dev/null
+wipefs -a "$DISK" >/dev/null 2>&1 || true
 if [ -d /sys/firmware/efi ]; then
     MODE=uefi
-    sgdisk -n1:0:+512M -t1:ef00 -c1:EFI "$DISK" >/dev/null
-    sgdisk -n2:0:0 -t2:8300 -c2:xorlos-root "$DISK" >/dev/null
+    printf 'label: gpt\nsize=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI"\nsize=+, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="xorlos-root"\n' | sfdisk -q "$DISK"
     EFI_PART="${PART}1"
     ROOT_PART="${PART}2"
 else
     MODE=bios
-    sgdisk -n1:1MiB:+1MiB -t1:ef02 -c1:bios "$DISK" >/dev/null
-    sgdisk -n2:0:0 -t2:8300 -c2:xorlos-root "$DISK" >/dev/null
+    printf 'label: gpt\nsize=1MiB, type=21686148-6449-6E6F-744E-656564454649, name="bios"\nsize=+, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="xorlos-root"\n' | sfdisk -q "$DISK"
     ROOT_PART="${PART}2"
 fi
 partprobe "$DISK" 2>/dev/null || true

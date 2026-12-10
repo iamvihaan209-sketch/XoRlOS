@@ -4,7 +4,7 @@
 # Optional applications are chosen with APPS, a space-separated list.
 # Valid names: firefox pcmanfm-qt qterminal obconf-qt
 #
-# Default is "pcmanfm-qt", which is recommended: it is the LXQt file manager
+# Default is "pcmanfm-qt qterminal", which is recommended: it is the LXQt file manager
 # and provides desktop icons and file associations. To skip it:
 #
 #   APPS="" sudo ./scripts/build.sh
@@ -14,7 +14,7 @@
 set -eu
 
 # ${APPS-...} (no colon) keeps an explicitly empty APPS="" as "none".
-APPS="${APPS-pcmanfm-qt}"
+APPS="${APPS-pcmanfm-qt qterminal}"
 
 has_app() {
     for a in $APPS; do

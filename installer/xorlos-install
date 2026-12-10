@@ -1,0 +1,168 @@
+#!/bin/sh
+# xorlos-install: install XoRlOS from the live system to a disk.
+#
+# Run as root from the live session:  sudo xorlos-install
+# Erases the chosen disk completely. Supports BIOS and UEFI.
+set -eu
+
+SRC_SQUASH=/.live/iso/rootfs.squashfs
+TARGET=/mnt/xorlos-target
+
+say() { echo "xorlos-install: $*"; }
+die() { echo "xorlos-install: error: $*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "must be run as root"
+[ -f "$SRC_SQUASH" ] || die "live system image not found at $SRC_SQUASH"
+
+for t in sgdisk mkfs.ext4 mkfs.vfat unsquashfs grub-install mkinitfs blkid lsblk; do
+    command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"
+done
+
+# The disk the live media is on must not be offered as a target.
+LIVE_DEV="$(findmnt -no SOURCE /.live/iso 2>/dev/null || true)"
+LIVE_DISK=""
+if [ -n "$LIVE_DEV" ]; then
+    LIVE_DISK="/dev/$(lsblk -no PKNAME "$LIVE_DEV" 2>/dev/null | head -n 1)"
+fi
+
+echo
+echo "Disks available for installation:"
+lsblk -dno NAME,SIZE,MODEL,TYPE | awk '$4 == "disk" {print}' | while read -r name size rest; do
+    dev="/dev/$name"
+    [ "$dev" = "$LIVE_DISK" ] && continue
+    echo "  $dev  $size  $rest"
+done
+echo
+
+printf "Install to which disk (e.g. /dev/sda): "
+read -r DISK
+[ -b "$DISK" ] || die "$DISK is not a block device"
+[ "$DISK" != "$LIVE_DISK" ] || die "$DISK holds the live system"
+
+echo
+echo "WARNING: all data on $DISK will be erased."
+printf "Type ERASE to continue: "
+read -r answer
+[ "$answer" = "ERASE" ] || die "cancelled"
+
+printf "Hostname [xorlos]: "
+read -r HOSTNAME
+HOSTNAME="${HOSTNAME:-xorlos}"
+
+printf "Username: "
+read -r USERNAME
+[ -n "$USERNAME" ] || die "username is required"
+case "$USERNAME" in
+    *[!a-z0-9_-]*|-*|"") die "username may only use a-z, 0-9, _ and -" ;;
+esac
+
+printf "Password for %s: " "$USERNAME"
+stty -echo; read -r PASSWORD; stty echo; echo
+printf "Repeat password: "
+stty -echo; read -r PASSWORD2; stty echo; echo
+[ -n "$PASSWORD" ] || die "password must not be empty"
+[ "$PASSWORD" = "$PASSWORD2" ] || die "passwords do not match"
+
+# Partition device names: /dev/sda1, but /dev/nvme0n1p1 and /dev/mmcblk0p1.
+case "$DISK" in
+    *[0-9]) PART="${DISK}p" ;;
+    *)      PART="$DISK" ;;
+esac
+
+say "partitioning $DISK"
+sgdisk --zap-all "$DISK" >/dev/null
+if [ -d /sys/firmware/efi ]; then
+    MODE=uefi
+    sgdisk -n1:0:+512M -t1:ef00 -c1:EFI "$DISK" >/dev/null
+    sgdisk -n2:0:0 -t2:8300 -c2:xorlos-root "$DISK" >/dev/null
+    EFI_PART="${PART}1"
+    ROOT_PART="${PART}2"
+else
+    MODE=bios
+    sgdisk -n1:1MiB:+1MiB -t1:ef02 -c1:bios "$DISK" >/dev/null
+    sgdisk -n2:0:0 -t2:8300 -c2:xorlos-root "$DISK" >/dev/null
+    ROOT_PART="${PART}2"
+fi
+partprobe "$DISK" 2>/dev/null || true
+sleep 2
+
+say "creating filesystems"
+mkfs.ext4 -q -L xorlos-root "$ROOT_PART"
+if [ "$MODE" = uefi ]; then
+    mkfs.vfat -F 32 -n XORLOS-EFI "$EFI_PART" >/dev/null
+fi
+
+mkdir -p "$TARGET"
+mount "$ROOT_PART" "$TARGET"
+if [ "$MODE" = uefi ]; then
+    mkdir -p "$TARGET/boot/efi"
+    mount "$EFI_PART" "$TARGET/boot/efi"
+fi
+
+say "copying the system (this takes a few minutes)"
+unsquashfs -f -d "$TARGET" "$SRC_SQUASH" >/dev/null
+
+# Pseudo-filesystems for chroot work.
+for m in dev proc sys; do
+    mkdir -p "$TARGET/$m"
+    mount --rbind "/$m" "$TARGET/$m"
+    mount --make-rslave "$TARGET/$m"
+done
+
+ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
+
+say "writing fstab and hostname"
+echo "$HOSTNAME" > "$TARGET/etc/hostname"
+{
+    echo "UUID=$ROOT_UUID / ext4 defaults,noatime 0 1"
+    if [ "$MODE" = uefi ]; then
+        EFI_UUID="$(blkid -s UUID -o value "$EFI_PART")"
+        echo "UUID=$EFI_UUID /boot/efi vfat defaults 0 2"
+    fi
+} > "$TARGET/etc/fstab"
+
+say "setting up users"
+# Remove the live-only account and autologin; create the real user.
+chroot "$TARGET" /bin/sh -eu <<'SETUP'
+rm -f /etc/sddm.conf.d/xorlos.conf
+deluser live 2>/dev/null || true
+SETUP
+chroot "$TARGET" adduser -D -s /bin/sh -G wheel "$USERNAME"
+echo "$USERNAME:$PASSWORD" | chroot "$TARGET" chpasswd
+unset PASSWORD PASSWORD2
+
+say "building the installed system's initramfs"
+# The live image's initramfs uses the live init, so replace it with a
+# standard one that can mount the disk.
+cat > "$TARGET/etc/mkinitfs/mkinitfs.conf" <<'CONF'
+features="ata base ide scsi usb virtio ext4 keymap nvme"
+CONF
+rm -f "$TARGET/boot/initramfs-xorlos"  # live-only image, would confuse grub
+KVER="$(ls "$TARGET/lib/modules" | head -n 1)"
+chroot "$TARGET" mkinitfs -o /boot/initramfs-lts "$KVER"
+
+say "installing the bootloader"
+mkdir -p "$TARGET/etc/default"
+cat > "$TARGET/etc/default/grub" <<'GRUB'
+GRUB_TIMEOUT=3
+GRUB_CMDLINE_LINUX_DEFAULT="quiet"
+GRUB_CMDLINE_LINUX=""
+GRUB
+if [ "$MODE" = uefi ]; then
+    chroot "$TARGET" grub-install --target=x86_64-efi \
+        --efi-directory=/boot/efi --bootloader-id=XoRlOS --removable
+else
+    chroot "$TARGET" grub-install --target=i386-pc "$DISK"
+fi
+chroot "$TARGET" grub-mkconfig -o /boot/grub/grub.cfg
+
+say "cleaning up"
+sync
+for m in sys proc dev; do
+    umount -R "$TARGET/$m" 2>/dev/null || umount -R -l "$TARGET/$m" 2>/dev/null || true
+done
+[ "$MODE" = uefi ] && umount "$TARGET/boot/efi"
+umount "$TARGET"
+
+echo
+say "done. Remove the install media and reboot."

@@ -22,8 +22,11 @@ scripts/
   01-fetch-alpine.sh    # download Alpine minirootfs
   02-setup-chroot.sh    # mount and enter the chroot
   03-install-packages.sh# X11, Openbox, LXQt, OpenRC services
-  04-configure-system.sh# users, hostname, services
-  05-build-iso.sh       # assemble the bootable ISO
+  04-configure-system.sh# live user, session defaults
+  05-install-tools.sh   # copy the installer into the rootfs
+  06-build-iso.sh       # assemble the bootable ISO
+installer/
+  xorlos-install        # install to disk from the live system
 bootloader/grub.cfg
 config/kernel.config
 ```
@@ -36,7 +39,9 @@ Run as root on a Linux host with `curl`, `tar`, `xorriso`, `grub` and `mtools` i
 sudo ./scripts/build.sh
 ```
 
-The ISO is written to `build/xorlos.iso`.
+The ISO is written to `build/xorlos.iso`. Boot it, log in as `live`, and run
+`sudo xorlos-install` to install to a disk. The installer erases the chosen
+disk and asks for a hostname, username, and password.
 
 ## Status
 

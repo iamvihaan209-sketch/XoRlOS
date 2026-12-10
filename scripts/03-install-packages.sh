@@ -51,6 +51,8 @@ apk add \
     sddm \
     networkmanager networkmanager-wifi \
     zram-init \
+    gptfdisk e2fsprogs dosfstools squashfs-tools util-linux \
+    grub grub-bios grub-efi efibootmgr \
     font-dejavu
 
 # Word splitting of $optional is intentional: it is a list of package names.

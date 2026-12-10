@@ -5,12 +5,13 @@ set -eu
 echo "xorlos" > "$ROOTFS/etc/hostname"
 
 chroot "$ROOTFS" /bin/sh -eu <<'EOF'
-adduser -D -s /bin/sh -G wheel xor
-echo "xor:xorlos" | chpasswd
+# Live-only account: no password, autologin. xorlos-install removes it and
+# creates the real user on the installed system.
+adduser -D -s /bin/sh -G wheel live
 mkdir -p /etc/sddm.conf.d
 cat > /etc/sddm.conf.d/xorlos.conf <<CONF
 [Autologin]
-User=xor
+User=live
 Session=lxqt.desktop
 CONF
 mkdir -p /etc/xdg/lxqt
@@ -26,4 +27,4 @@ grep -q '^ttyS0' /etc/inittab ||
     echo 'ttyS0::respawn:/sbin/getty -L 115200 ttyS0 vt100' >> /etc/inittab
 EOF
 
-echo "System configured. Default user: xor (change the password after first boot)."
+echo "System configured. Live user: live (no password, autologin)."

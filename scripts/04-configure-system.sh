@@ -12,7 +12,15 @@ adduser -D -s /bin/sh -G wheel live
 passwd -d live
 passwd -d root
 mkdir -p /etc/sddm.conf.d
-cat > /etc/sddm.conf.d/xorlos.conf <<CONF
+cat > /etc/sddm.conf.d/00-xorlos.conf <<CONF
+[General]
+DisplayServer=x11
+
+[X11]
+ServerPath=/usr/bin/X
+CONF
+# Live-only autologin; xorlos-install removes this file.
+cat > /etc/sddm.conf.d/10-live-autologin.conf <<CONF
 [Autologin]
 User=live
 Session=lxqt.desktop

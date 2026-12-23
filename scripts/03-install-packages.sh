@@ -51,7 +51,9 @@ apk add \
     sddm \
     networkmanager networkmanager-wifi \
     zram-init \
-    gptfdisk e2fsprogs dosfstools squashfs-tools util-linux \
+    e2fsprogs dosfstools squashfs-tools util-linux \
+    sfdisk wipefs lsblk findmnt blkid \
+    xauth \
     grub grub-bios grub-efi efibootmgr \
     font-dejavu
 
@@ -59,11 +61,35 @@ apk add \
 # shellcheck disable=SC2086
 [ -n "$optional" ] && apk add $optional
 
-rc-update add devfs sysinit
-rc-update add udev sysinit
-rc-update add dbus default
-rc-update add elogind default
-rc-update add networkmanager default
-rc-update add sddm default
-rc-update add zram-init boot
+addsvc() {
+    rc-update add "$@" || echo "warning: rc-update add $* failed" >&2
+}
+
+# Same service set that setup-alpine enables, with eudev for device setup.
+addsvc devfs sysinit
+addsvc dmesg sysinit
+addsvc udev sysinit
+addsvc udev-trigger sysinit
+addsvc udev-settle sysinit
+addsvc udev-postmount default
+
+addsvc modules boot
+addsvc sysctl boot
+addsvc hostname boot
+addsvc bootmisc boot
+addsvc seedrng boot
+addsvc syslog boot
+addsvc zram-init boot
+
+addsvc dbus default
+addsvc elogind default
+addsvc networkmanager default
+addsvc sddm default
+
+addsvc mount-ro shutdown
+addsvc killprocs shutdown
+addsvc savecache shutdown
+
+# Keep the image small: drop the package cache.
+rm -rf /var/cache/apk/*
 CHROOT_SCRIPT

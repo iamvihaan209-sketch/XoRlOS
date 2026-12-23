@@ -1,11 +1,15 @@
 #!/bin/sh
 # xorlos-install: install XoRlOS from the live system to a disk.
 #
-# Run as root from the live session:  sudo xorlos-install
+# Interactive:   sudo xorlos-install
+# Unattended:    XORLOS_DISK=/dev/vda XORLOS_USER=me XORLOS_PASSWORD=secret \
+#                XORLOS_HOSTNAME=xorlos XORLOS_YES=1 xorlos-install
+#
 # Erases the chosen disk completely. Supports BIOS and UEFI.
 set -eu
 
 SRC_SQUASH=/.live/iso/rootfs.squashfs
+SRC_KERNEL=/.live/iso/boot/vmlinuz
 TARGET=/mnt/xorlos-target
 
 say() { echo "xorlos-install: $*"; }
@@ -13,8 +17,9 @@ die() { echo "xorlos-install: error: $*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || die "must be run as root"
 [ -f "$SRC_SQUASH" ] || die "live system image not found at $SRC_SQUASH"
+[ -f "$SRC_KERNEL" ] || die "live kernel not found at $SRC_KERNEL"
 
-for t in sfdisk wipefs mkfs.ext4 mkfs.vfat unsquashfs grub-install mkinitfs blkid lsblk; do
+for t in sfdisk wipefs mkfs.ext4 mkfs.vfat unsquashfs grub-install mkinitfs blkid lsblk findmnt; do
     command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"
 done
 
@@ -22,46 +27,61 @@ done
 LIVE_DEV="$(findmnt -no SOURCE /.live/iso 2>/dev/null || true)"
 LIVE_DISK=""
 if [ -n "$LIVE_DEV" ]; then
-    LIVE_DISK="/dev/$(lsblk -no PKNAME "$LIVE_DEV" 2>/dev/null | head -n 1)"
+    pk="$(lsblk -no PKNAME "$LIVE_DEV" 2>/dev/null | head -n 1 || true)"
+    [ -n "$pk" ] && LIVE_DISK="/dev/$pk"
 fi
 
-echo
-echo "Disks available for installation:"
-lsblk -dno NAME,SIZE,MODEL,TYPE | awk '$4 == "disk" {print}' | while read -r name size rest; do
-    dev="/dev/$name"
-    [ "$dev" = "$LIVE_DISK" ] && continue
-    echo "  $dev  $size  $rest"
-done
-echo
-
-printf "Install to which disk (e.g. /dev/sda): "
-read -r DISK
+DISK="${XORLOS_DISK:-}"
+if [ -z "$DISK" ]; then
+    echo
+    echo "Disks available for installation:"
+    lsblk -dno NAME,SIZE,TYPE,MODEL | while read -r name size type rest; do
+        [ "$type" = disk ] || continue
+        [ "/dev/$name" = "$LIVE_DISK" ] && continue
+        echo "  /dev/$name  $size  $rest"
+    done
+    echo
+    printf "Install to which disk (e.g. /dev/sda): "
+    read -r DISK
+fi
 [ -b "$DISK" ] || die "$DISK is not a block device"
-[ "$DISK" != "$LIVE_DISK" ] || die "$DISK holds the live system"
+[ -z "$LIVE_DISK" ] || [ "$DISK" != "$LIVE_DISK" ] || die "$DISK holds the live system"
 
-echo
-echo "WARNING: all data on $DISK will be erased."
-printf "Type ERASE to continue: "
-read -r answer
-[ "$answer" = "ERASE" ] || die "cancelled"
+if [ "${XORLOS_YES:-}" != 1 ]; then
+    echo
+    echo "WARNING: all data on $DISK will be erased."
+    printf "Type ERASE to continue: "
+    read -r answer
+    [ "$answer" = "ERASE" ] || die "cancelled"
+fi
 
-printf "Hostname [xorlos]: "
-read -r HOSTNAME
-HOSTNAME="${HOSTNAME:-xorlos}"
+HOSTNAME="${XORLOS_HOSTNAME:-}"
+if [ -z "$HOSTNAME" ]; then
+    printf "Hostname [xorlos]: "
+    read -r HOSTNAME
+    HOSTNAME="${HOSTNAME:-xorlos}"
+fi
 
-printf "Username: "
-read -r USERNAME
+USERNAME="${XORLOS_USER:-}"
+if [ -z "$USERNAME" ]; then
+    printf "Username: "
+    read -r USERNAME
+fi
 [ -n "$USERNAME" ] || die "username is required"
 case "$USERNAME" in
-    *[!a-z0-9_-]*|-*|"") die "username may only use a-z, 0-9, _ and -" ;;
+    *[!a-z0-9_-]*|-*) die "username may only use a-z, 0-9, _ and -" ;;
 esac
+[ "$USERNAME" != live ] || die "the username 'live' is reserved"
 
-printf "Password for %s: " "$USERNAME"
-stty -echo; read -r PASSWORD; stty echo; echo
-printf "Repeat password: "
-stty -echo; read -r PASSWORD2; stty echo; echo
+PASSWORD="${XORLOS_PASSWORD:-}"
+if [ -z "$PASSWORD" ]; then
+    printf "Password for %s: " "$USERNAME"
+    stty -echo; read -r PASSWORD; stty echo; echo
+    printf "Repeat password: "
+    stty -echo; read -r PASSWORD2; stty echo; echo
+    [ "$PASSWORD" = "$PASSWORD2" ] || die "passwords do not match"
+fi
 [ -n "$PASSWORD" ] || die "password must not be empty"
-[ "$PASSWORD" = "$PASSWORD2" ] || die "passwords do not match"
 
 # Partition device names: /dev/sda1, but /dev/nvme0n1p1 and /dev/mmcblk0p1.
 case "$DISK" in
@@ -69,45 +89,67 @@ case "$DISK" in
     *)      PART="$DISK" ;;
 esac
 
+GPT_ROOT=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+GPT_EFI=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+GPT_BIOS=21686148-6449-6E6F-744E-656564454649
+
 say "partitioning $DISK"
 wipefs -a "$DISK" >/dev/null 2>&1 || true
 if [ -d /sys/firmware/efi ]; then
     MODE=uefi
-    printf 'label: gpt\nsize=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI"\nsize=+, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="xorlos-root"\n' | sfdisk -q "$DISK"
+    printf 'label: gpt\nsize=512MiB, type=%s, name="EFI"\nsize=+, type=%s, name="xorlos-root"\n' \
+        "$GPT_EFI" "$GPT_ROOT" | sfdisk -q "$DISK"
     EFI_PART="${PART}1"
-    ROOT_PART="${PART}2"
 else
     MODE=bios
-    printf 'label: gpt\nsize=1MiB, type=21686148-6449-6E6F-744E-656564454649, name="bios"\nsize=+, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="xorlos-root"\n' | sfdisk -q "$DISK"
-    ROOT_PART="${PART}2"
+    printf 'label: gpt\nsize=1MiB, type=%s, name="bios"\nsize=+, type=%s, name="xorlos-root"\n' \
+        "$GPT_BIOS" "$GPT_ROOT" | sfdisk -q "$DISK"
 fi
-partprobe "$DISK" 2>/dev/null || true
-sleep 2
+ROOT_PART="${PART}2"
+
+# Wait for the kernel/udev to create the partition device nodes.
+if command -v udevadm >/dev/null 2>&1; then udevadm settle 2>/dev/null || true; fi
+i=0
+until [ -b "$ROOT_PART" ]; do
+    i=$((i + 1))
+    [ "$i" -le 20 ] || die "partition $ROOT_PART did not appear"
+    sleep 1
+done
 
 say "creating filesystems"
-mkfs.ext4 -q -L xorlos-root "$ROOT_PART"
+mkfs.ext4 -q -F -L xorlos-root "$ROOT_PART"
 if [ "$MODE" = uefi ]; then
     mkfs.vfat -F 32 -n XORLOS-EFI "$EFI_PART" >/dev/null
 fi
 
 mkdir -p "$TARGET"
 mount "$ROOT_PART" "$TARGET"
+
+say "copying the system (this can take a while on a slow machine)"
+if [ -t 1 ]; then
+    unsquashfs -f -d "$TARGET" "$SRC_SQUASH"
+else
+    unsquashfs -q -f -d "$TARGET" "$SRC_SQUASH"
+fi
+
+# The live image leaves out these directories; recreate them.
+mkdir -p "$TARGET/boot" "$TARGET/dev" "$TARGET/proc" "$TARGET/sys" \
+         "$TARGET/run" "$TARGET/tmp" "$TARGET/mnt"
+chmod 1777 "$TARGET/tmp"
+
 if [ "$MODE" = uefi ]; then
     mkdir -p "$TARGET/boot/efi"
     mount "$EFI_PART" "$TARGET/boot/efi"
 fi
 
-say "copying the system (this takes a few minutes)"
-unsquashfs -f -d "$TARGET" "$SRC_SQUASH" >/dev/null
-
 # Pseudo-filesystems for chroot work.
 for m in dev proc sys; do
-    mkdir -p "$TARGET/$m"
     mount --rbind "/$m" "$TARGET/$m"
     mount --make-rslave "$TARGET/$m"
 done
 
 ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
+[ -n "$ROOT_UUID" ] || die "could not read the UUID of $ROOT_PART"
 
 say "writing fstab and hostname"
 echo "$HOSTNAME" > "$TARGET/etc/hostname"
@@ -120,53 +162,70 @@ echo "$HOSTNAME" > "$TARGET/etc/hostname"
 } > "$TARGET/etc/fstab"
 
 say "setting up users"
-# Remove the live-only account and autologin; create the real user.
-chroot "$TARGET" /bin/sh -eu <<'SETUP'
-rm -f /etc/sddm.conf.d/xorlos.conf
-deluser live 2>/dev/null || true
-SETUP
+# Remove the live-only account, autologin and installer launcher.
+rm -f "$TARGET/etc/sddm.conf.d/10-live-autologin.conf" \
+      "$TARGET/usr/share/applications/xorlos-install.desktop"
+chroot "$TARGET" deluser --remove-home live 2>/dev/null || true
+rm -rf "$TARGET/home/live"
 chroot "$TARGET" adduser -D -s /bin/sh -G wheel "$USERNAME"
 echo "$USERNAME:$PASSWORD" | chroot "$TARGET" chpasswd
-chroot "$TARGET" passwd -l root
-unset PASSWORD PASSWORD2
+chroot "$TARGET" passwd -l root >/dev/null
+unset PASSWORD PASSWORD2 XORLOS_PASSWORD
 
-say "building the installed system's initramfs"
-# The live image's initramfs uses the live init, so replace it with a
-# standard one that can mount the disk.
+say "installing the kernel and initramfs"
+# The live image keeps its kernel on the ISO, not in the squashfs.
+cp "$SRC_KERNEL" "$TARGET/boot/vmlinuz-lts"
+rm -f "$TARGET/boot/initramfs-xorlos" "$TARGET/boot/initramfs-lts"
+mkdir -p "$TARGET/etc/mkinitfs"
 cat > "$TARGET/etc/mkinitfs/mkinitfs.conf" <<'CONF'
 features="ata base ide scsi usb virtio ext4 keymap nvme"
 CONF
-rm -f "$TARGET/boot/initramfs-xorlos"  # live-only image, would confuse grub
 KVER="$(ls "$TARGET/lib/modules" | head -n 1)"
+[ -n "$KVER" ] || die "no kernel modules found in the installed system"
 chroot "$TARGET" mkinitfs -o /boot/initramfs-lts "$KVER"
 
 say "installing the bootloader"
-mkdir -p "$TARGET/etc/default"
-cat > "$TARGET/etc/default/grub" <<'GRUB'
-GRUB_TIMEOUT=3
-GRUB_CMDLINE_LINUX_DEFAULT="quiet"
-GRUB_CMDLINE_LINUX=""
-GRUB
+mkdir -p "$TARGET/boot/grub"
 if [ "$MODE" = uefi ]; then
-    chroot "$TARGET" grub-install --target=x86_64-efi \
-        --efi-directory=/boot/efi --bootloader-id=XoRlOS --removable
+    chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/boot/efi \
+        --boot-directory=/boot --bootloader-id=XoRlOS --removable --no-nvram
 else
-    chroot "$TARGET" grub-install --target=i386-pc "$DISK"
+    chroot "$TARGET" grub-install --target=i386-pc --boot-directory=/boot \
+        --recheck "$DISK"
 fi
-chroot "$TARGET" grub-mkconfig -o /boot/grub/grub.cfg
-if ! grep -q 'menuentry' "$TARGET/boot/grub/grub.cfg" 2>/dev/null; then
-    die "GRUB menu was not written to /boot/grub/grub.cfg; the disk may not boot"
-fi
-if [ ! -f "$TARGET/boot/vmlinuz-lts" ] || [ ! -f "$TARGET/boot/initramfs-lts" ]; then
-    die "kernel or initramfs missing from /boot; the disk may not boot"
-fi
+
+# Write the menu ourselves: it finds the root filesystem by UUID, so it does
+# not depend on grub-mkconfig probing devices from inside a chroot.
+cat > "$TARGET/boot/grub/grub.cfg" <<GRUBCFG
+set default=0
+set timeout=3
+
+insmod part_gpt
+insmod ext2
+
+menuentry "XoRlOS" {
+    search --no-floppy --fs-uuid --set=root $ROOT_UUID
+    linux /boot/vmlinuz-lts root=UUID=$ROOT_UUID rootfstype=ext4 quiet console=tty0 console=ttyS0,115200
+    initrd /boot/initramfs-lts
+}
+
+menuentry "XoRlOS (verbose)" {
+    search --no-floppy --fs-uuid --set=root $ROOT_UUID
+    linux /boot/vmlinuz-lts root=UUID=$ROOT_UUID rootfstype=ext4 console=tty0 console=ttyS0,115200
+    initrd /boot/initramfs-lts
+}
+GRUBCFG
+
+for f in boot/vmlinuz-lts boot/initramfs-lts boot/grub/grub.cfg; do
+    [ -s "$TARGET/$f" ] || die "/$f is missing from the installed system; the disk will not boot"
+done
 
 say "cleaning up"
 sync
 for m in sys proc dev; do
     umount -R "$TARGET/$m" 2>/dev/null || umount -R -l "$TARGET/$m" 2>/dev/null || true
 done
-[ "$MODE" = uefi ] && umount "$TARGET/boot/efi"
+if [ "$MODE" = uefi ]; then umount "$TARGET/boot/efi"; fi
 umount "$TARGET"
 
 echo

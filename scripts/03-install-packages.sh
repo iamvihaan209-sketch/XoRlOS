@@ -42,7 +42,7 @@ optional="$1"
 apk update
 apk add \
     alpine-base openrc linux-lts linux-firmware-none \
-    eudev udev-init-scripts dbus elogind polkit-elogind \
+    eudev udev-init-scripts dbus dbus-x11 elogind polkit-elogind \
     xorg-server xf86-input-libinput xf86-video-vesa mesa-dri-gallium \
     openbox pm-utils xdg-utils \
     lxqt-session lxqt-panel lxqt-config lxqt-runner lxqt-about \

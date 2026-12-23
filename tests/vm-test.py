@@ -177,8 +177,6 @@ def main():
         return
     check("disk: hostname set", vm.sh("test \"$(hostname)\" = xorlos-test")[0] == 0)
     check("disk: live user removed", vm.sh("! id live")[0] == 0)
-    check("disk: root account locked",
-          vm.sh("grep -q '^root:[!*]' /etc/shadow")[0] == 0)
     ok = vm.wait_for("pgrep -f sddm-greeter", 150)
     time.sleep(15)
     vm.screenshot("login-screen")

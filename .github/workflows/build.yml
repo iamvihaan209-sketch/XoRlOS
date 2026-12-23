@@ -77,6 +77,16 @@ jobs:
       - name: Install and boot test (${{ matrix.mode }})
         run: python3 tests/vm-test.py iso/xorlos.iso out-${{ matrix.mode }} ${{ matrix.mode }}
 
+      - name: Show diagnostics
+        if: always()
+        run: |
+          sudo apt-get install -y tesseract-ocr >/dev/null 2>&1 || true
+          d=out-${{ matrix.mode }}
+          for f in $d/diag-*.txt; do echo "::group::$f"; cat "$f"; echo "::endgroup::"; done
+          echo "::group::install.log (tail)"; tail -60 $d/install.log || true; echo "::endgroup::"
+          for f in $d/shot-*.png; do echo "::group::OCR $f"; tesseract "$f" - 2>/dev/null || true; echo "::endgroup::"; done
+          for f in $d/serial-*.log; do echo "::group::$f (tail)"; tail -80 "$f"; echo "::endgroup::"; done
+
       - name: Upload test logs and screenshots
         if: always()
         uses: actions/upload-artifact@v4

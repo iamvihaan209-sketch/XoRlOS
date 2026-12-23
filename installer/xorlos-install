@@ -170,6 +170,7 @@ rm -rf "$TARGET/home/live"
 chroot "$TARGET" adduser -D -s /bin/sh -G wheel "$USERNAME"
 echo "$USERNAME:$PASSWORD" | chroot "$TARGET" chpasswd
 chroot "$TARGET" passwd -l root >/dev/null
+grep -q '^root:[!*]' "$TARGET/etc/shadow" || die "could not lock the root account"
 unset PASSWORD PASSWORD2 XORLOS_PASSWORD
 
 say "installing the kernel and initramfs"

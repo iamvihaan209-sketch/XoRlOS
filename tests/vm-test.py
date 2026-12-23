@@ -59,9 +59,11 @@ class Vm:
     def login(self, user, password, timeout):
         self.p.expect(r"login: ", timeout=timeout)
         self.p.sendline(user)
-        self.p.expect(r"[Pp]assword: ", timeout=30)
-        self.p.sendline(password)
-        self.p.expect(r"[#$] ", timeout=60)
+        # An account with an empty password logs in without a prompt.
+        i = self.p.expect([r"[Pp]assword: ", r"[#$] "], timeout=30)
+        if i == 0:
+            self.p.sendline(password)
+            self.p.expect(r"[#$] ", timeout=60)
         self.sh("stty -echo; true", 30)
 
     def sh(self, cmd, timeout=60):

@@ -3,6 +3,7 @@
 #
 # Interactive:   sudo xorlos-install
 # Unattended:    XORLOS_DISK=/dev/vda XORLOS_USER=me XORLOS_PASSWORD=secret \
+#                XORLOS_ROOT_PASSWORD=rootsecret \
 #                XORLOS_HOSTNAME=xorlos XORLOS_YES=1 xorlos-install
 #
 # Erases the chosen disk completely. Supports BIOS and UEFI.
@@ -82,6 +83,16 @@ if [ -z "$PASSWORD" ]; then
     [ "$PASSWORD" = "$PASSWORD2" ] || die "passwords do not match"
 fi
 [ -n "$PASSWORD" ] || die "password must not be empty"
+
+ROOT_PASSWORD="${XORLOS_ROOT_PASSWORD:-}"
+if [ -z "$ROOT_PASSWORD" ]; then
+    printf "Password for root (you log in as root to administer the system): "
+    stty -echo; read -r ROOT_PASSWORD; stty echo; echo
+    printf "Repeat root password: "
+    stty -echo; read -r ROOT_PASSWORD2; stty echo; echo
+    [ "$ROOT_PASSWORD" = "$ROOT_PASSWORD2" ] || die "root passwords do not match"
+fi
+[ -n "$ROOT_PASSWORD" ] || die "root password must not be empty"
 
 # Partition device names: /dev/sda1, but /dev/nvme0n1p1 and /dev/mmcblk0p1.
 case "$DISK" in
@@ -169,9 +180,10 @@ chroot "$TARGET" deluser --remove-home live 2>/dev/null || true
 rm -rf "$TARGET/home/live"
 chroot "$TARGET" adduser -D -s /bin/sh -G wheel "$USERNAME"
 echo "$USERNAME:$PASSWORD" | chroot "$TARGET" chpasswd
-chroot "$TARGET" passwd -l root >/dev/null
-grep -q '^root:[!*]' "$TARGET/etc/shadow" || die "could not lock the root account"
-unset PASSWORD PASSWORD2 XORLOS_PASSWORD
+echo "root:$ROOT_PASSWORD" | chroot "$TARGET" chpasswd
+grep -q '^root:[^:!*][^:]*:' "$TARGET/etc/shadow" || die "could not set the root password"
+echo "permit persist :wheel" > "$TARGET/etc/doas.d/doas.conf"
+unset PASSWORD PASSWORD2 ROOT_PASSWORD ROOT_PASSWORD2 XORLOS_PASSWORD XORLOS_ROOT_PASSWORD
 
 say "installing the kernel and initramfs"
 # The live image keeps its kernel on the ISO, not in the squashfs.

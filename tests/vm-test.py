@@ -156,7 +156,8 @@ def main():
 
     disk_dev = "/dev/vda"
     env = (f"XORLOS_DISK={disk_dev} XORLOS_YES=1 XORLOS_USER=tester "
-           "XORLOS_PASSWORD=testpass XORLOS_HOSTNAME=xorlos-test")
+           "XORLOS_PASSWORD=testpass XORLOS_ROOT_PASSWORD=rootpass "
+           "XORLOS_HOSTNAME=xorlos-test")
     try:
         code, out = vm.sh(f"{env} xorlos-install 2>&1", INSTALL_TIMEOUT)
         with open(os.path.join(OUT, "install.log"), "w") as f:
@@ -180,6 +181,14 @@ def main():
         return
     check("disk: hostname set", vm.sh("test \"$(hostname)\" = xorlos-test")[0] == 0)
     check("disk: live user removed", vm.sh("! id live")[0] == 0)
+    vm.p.sendline("exit")
+    try:
+        vm.login("root", "rootpass", 120)
+        check("disk: can log in as root with the root password", True)
+    except Exception as e:
+        check("disk: can log in as root with the root password", False, repr(e))
+        vm.p.terminate(force=True)
+        return
     ok = vm.wait_for("pgrep -f sddm-greeter", 150)
     time.sleep(15)
     vm.screenshot("login-screen")

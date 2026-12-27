@@ -25,10 +25,10 @@ cat > /etc/sddm.conf.d/10-live-autologin.conf <<CONF
 User=live
 Session=lxqt.desktop
 CONF
-# Members of wheel can run commands as root with doas (root is locked on
-# installed systems, so this is the way to administer them).
+# Live system: wheel can use doas without a password (the installer rewrites
+# this to ask for a password on installed systems).
 mkdir -p /etc/doas.d
-echo "permit persist :wheel" > /etc/doas.d/doas.conf
+echo "permit nopass :wheel" > /etc/doas.d/doas.conf
 chmod 600 /etc/doas.d/doas.conf
 mkdir -p /etc/xdg/lxqt
 cat > /etc/xdg/lxqt/session.conf <<CONF
@@ -43,7 +43,7 @@ cat > /usr/share/applications/xorlos-install.desktop <<DESK
 Type=Application
 Name=Install XoRlOS
 Comment=Install XoRlOS to a disk
-Exec=qterminal -e sh -c "su -c xorlos-install; echo; read -p 'Press Enter to close' x"
+Exec=qterminal -e sh -c "doas xorlos-install; echo; read -p 'Press Enter to close' x"
 Icon=system-software-install
 Terminal=false
 Categories=System;

@@ -40,7 +40,7 @@ sudo ./scripts/build.sh
 ```
 
 The ISO is written to `build/xorlos.iso`. Boot it, log in as `live`, and run
-`sudo xorlos-install` to install to a disk. The installer erases the chosen
+`doas xorlos-install` to install to a disk. The installer erases the chosen
 disk and asks for a hostname, username, and password.
 
 ## Status

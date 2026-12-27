@@ -25,6 +25,11 @@ cat > /etc/sddm.conf.d/10-live-autologin.conf <<CONF
 User=live
 Session=lxqt.desktop
 CONF
+# Members of wheel can run commands as root with doas (root is locked on
+# installed systems, so this is the way to administer them).
+mkdir -p /etc/doas.d
+echo "permit persist :wheel" > /etc/doas.d/doas.conf
+chmod 600 /etc/doas.d/doas.conf
 mkdir -p /etc/xdg/lxqt
 cat > /etc/xdg/lxqt/session.conf <<CONF
 [General]

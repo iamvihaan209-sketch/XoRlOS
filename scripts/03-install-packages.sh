@@ -53,7 +53,7 @@ apk add \
     zram-init \
     e2fsprogs dosfstools squashfs-tools util-linux \
     sfdisk wipefs lsblk findmnt blkid \
-    xauth \
+    xauth doas \
     grub grub-bios grub-efi efibootmgr \
     font-dejavu
 
